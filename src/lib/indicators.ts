@@ -92,6 +92,81 @@ export function calculateBollingerBands(candles: CandleData[], period: number = 
   return bands;
 }
 
+export function calculateATR(candles: CandleData[], period: number = 14): number[] {
+  if (candles.length < period) return [];
+
+  const trs: number[] = [candles[0].high - candles[0].low]; // Initialize first TR
+
+  for (let i = 1; i < candles.length; i++) {
+    const high = candles[i].high;
+    const low = candles[i].low;
+    const prevClose = candles[i - 1].close;
+
+    const tr1 = high - low;
+    const tr2 = Math.abs(high - prevClose);
+    const tr3 = Math.abs(low - prevClose);
+    const tr = Math.max(tr1, tr2, tr3);
+    trs.push(tr);
+  }
+
+  // Smooth the ATR using Wilde's Smoothing Method
+  const atrs: number[] = [];
+  let currentATR = trs.slice(0, period).reduce((sum, tr) => sum + tr, 0) / period;
+  atrs.push(currentATR);
+
+  for (let i = period; i < trs.length; i++) {
+    currentATR = ((currentATR * (period - 1)) + trs[i]) / period;
+    atrs.push(currentATR);
+  }
+
+  return atrs;
+}
+
+export function calculateVWAP(candles: CandleData[], period: number = 20): number[] {
+  const vwaps: number[] = [];
+
+  for (let i = 0; i < candles.length; i++) {
+    const windowCandles = candles.slice(Math.max(0, i - period + 1), i + 1);
+    let volSum = 0;
+    let typVolSum = 0;
+    for (const c of windowCandles) {
+       const typPrice = (c.high + c.low + c.close) / 3;
+       volSum += c.volume;
+       typVolSum += typPrice * c.volume;
+    }
+    vwaps.push(volSum === 0 ? candles[i].close : typVolSum / volSum);
+  }
+  return vwaps;
+}
+
+export function calculateStochastic(candles: CandleData[], period: number = 14): { k: number[], d: number[] } {
+  const k: number[] = [];
+  const d: number[] = [];
+  
+  for (let i = 0; i < candles.length; i++) {
+    if (i < period - 1) {
+      k.push(50);
+      continue;
+    }
+    const chunk = candles.slice(i - period + 1, i + 1);
+    const highest = Math.max(...chunk.map(c => c.high));
+    const lowest = Math.min(...chunk.map(c => c.low));
+    
+    const currentK = highest === lowest ? 50 : ((candles[i].close - lowest) / (highest - lowest)) * 100;
+    k.push(currentK);
+  }
+  
+  for (let i = 0; i < k.length; i++) {
+    if (i < 2) {
+      d.push(k[i]);
+      continue;
+    }
+    d.push((k[i] + k[i-1] + k[i-2]) / 3);
+  }
+  
+  return { k, d };
+}
+
 export function calculateMACD(candles: CandleData[], fast: number = 12, slow: number = 26, signal: number = 9) {
   if (candles.length < slow + signal) return null;
 

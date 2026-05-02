@@ -26,7 +26,7 @@ import { format } from 'date-fns';
 import { detectCandlePatterns, CandleWithPatterns } from './lib/patterns';
 import { saveCandles, loadSavedCandles, savePrediction, loadPredictionHistory } from './services/storageService';
 
-import { calculateRSI, calculateEMA, calculateBollingerBands } from './lib/indicators';
+import { calculateRSI, calculateEMA, calculateBollingerBands, calculateMACD, calculateVWAP, calculateStochastic } from './lib/indicators';
 import { performSystemAnalysis, SystemAnalysis } from './lib/strategy';
 import { runBacktest, BacktestResult } from './lib/backtest';
 
@@ -46,6 +46,7 @@ export default function App() {
   const [timeframe, setTimeframe] = useState('1h');
   const [marketSentiment, setMarketSentiment] = useState<MarketSentiment | null>(null);
   const [alerts, setAlerts] = useState<AppAlert[]>([]);
+  const [aiPrediction, setAiPrediction] = useState<PredictionResult | null>(null);
   
   const [showBacktest, setShowBacktest] = useState(false);
   const [backtestResult, setBacktestResult] = useState<BacktestResult | null>(null);
@@ -353,7 +354,7 @@ export default function App() {
                         setAlerts(prev => [...prev, { id: loadingToastId, message: "Running Deep AI Neural Scan (this takes ~5 seconds)...", type: 'info', timestamp: new Date() }]);
                         
                         const result = await analyzeCandles(data, timeframe);
-                        
+                        setAiPrediction(result);
                         setAlerts(prev => prev.filter(a => a.id !== loadingToastId));
                         
                         addAlert(
@@ -397,18 +398,36 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-6">
+                  <div className="grid grid-cols-3 gap-4">
                     <div>
                       <p className="text-[10px] text-slate-600 uppercase font-bold mb-2 tracking-widest">Calculated Score</p>
-                      <p className="text-sm font-mono text-white bg-slate-950 p-2 border border-slate-800">{systemAnalysis.score.toFixed(1)} / 10</p>
+                      <p className="text-sm font-mono text-white bg-slate-950 p-2 border border-slate-800 rounded-sm">{systemAnalysis.score.toFixed(1)} / 10</p>
                     </div>
                     <div>
                       <p className="text-[10px] text-slate-600 uppercase font-bold mb-2 tracking-widest">Strength</p>
-                      <p className="text-sm font-mono text-white bg-slate-950 p-2 border border-slate-800">
+                      <p className="text-sm font-mono text-white bg-slate-950 p-2 border border-slate-800 rounded-sm">
                         {systemAnalysis.confidence > 80 ? 'STRONG' : systemAnalysis.confidence > 50 ? 'MODERATE' : 'WEAK'}
                       </p>
                     </div>
+                    <div>
+                       <p className="text-[10px] text-slate-600 uppercase font-bold mb-2 tracking-widest">ATR Volatility</p>
+                       <p className="text-sm font-mono text-amber-400 bg-slate-950 p-2 border border-slate-800 rounded-sm">
+                         {systemAnalysis.atrValue ? '$' + systemAnalysis.atrValue.toFixed(1) : '---'}
+                       </p>
+                    </div>
                   </div>
+
+                  {systemAnalysis.atrValue && (
+                     <div className="bg-rose-500/10 border border-rose-500/20 p-4 rounded-md flex items-center justify-between">
+                        <div className="flex flex-col">
+                           <span className="text-[10px] uppercase font-black tracking-widest text-rose-500 mb-1">Dynamic Stop Loss (2x ATR)</span>
+                           <span className="text-slate-400 text-xs font-serif italic">Protect capital against abnormal market variance.</span>
+                        </div>
+                        <div className="text-xl font-mono text-rose-400 font-bold">
+                           ${(currentPrice - (systemAnalysis.direction === 'bullish' ? 1 : -1) * (systemAnalysis.atrValue * 2)).toFixed(2)}
+                        </div>
+                     </div>
+                  )}
 
                   <div>
                      <p className="text-[10px] text-slate-500 uppercase font-bold mb-3 tracking-widest font-mono flex items-center gap-2">
@@ -438,6 +457,57 @@ export default function App() {
                     <p className="text-[9px] text-slate-700 font-mono uppercase tracking-widest">Processing Vectors...</p>
                   </div>
                 </div>
+              )}
+
+              {aiPrediction && (
+                 <motion.div
+                   initial={{ opacity: 0, y: 20 }}
+                   animate={{ opacity: 1, y: 0 }}
+                   className="mt-8 pt-8 border-t border-slate-800"
+                 >
+                   <div className="flex items-center gap-3 mb-6">
+                     <div className="p-2 bg-sky-500/10 rounded-lg">
+                       <BrainCircuit size={20} className="text-sky-400" />
+                     </div>
+                     <div>
+                       <h3 className="text-sm font-mono text-sky-400 tracking-widest uppercase">Deep AI Projection</h3>
+                       <p className="text-[10px] text-slate-500 uppercase tracking-widest">Gemini 2.5 Flash Neural Engine</p>
+                     </div>
+                   </div>
+                   
+                   <div className="bg-[#020202] border border-sky-500/20 p-5 rounded-lg shadow-[0_0_30px_rgba(14,165,233,0.05)] relative overflow-hidden">
+                     <div className="absolute top-0 right-0 p-4 opacity-10 pointer-events-none">
+                        <BrainCircuit size={100} className="text-sky-500" />
+                     </div>
+                     
+                     <div className="grid grid-cols-2 gap-4 mb-6 relative z-10">
+                       <div className="flex flex-col">
+                         <span className="text-[9px] text-slate-500 uppercase tracking-widest mb-1">Target Strike</span>
+                         <span className="text-2xl font-mono text-white tracking-tighter">{aiPrediction.expectedMove}</span>
+                       </div>
+                       <div className="flex flex-col items-end">
+                         <span className="text-[9px] text-slate-500 uppercase tracking-widest mb-1">AI Confidence</span>
+                         <span className="text-2xl font-mono text-sky-400 tracking-tighter">{(aiPrediction.confidence * 100).toFixed(0)}%</span>
+                       </div>
+                     </div>
+                     
+                     <div className="relative z-10 mb-4 bg-slate-950/50 p-4 border border-slate-800/50 rounded-md">
+                        <p className="text-sm font-serif text-slate-300 leading-relaxed italic border-l-2 border-sky-500/50 pl-4">{aiPrediction.reasoning}</p>
+                     </div>
+                     
+                     <div className="grid grid-cols-5 gap-2 relative z-10">
+                        {aiPrediction.projectedPath.map((price, i) => (
+                           <div key={i} className="flex flex-col justify-center items-center bg-[#050505] border border-slate-800 py-3 rounded-md">
+                              <span className="text-[8px] text-slate-600 uppercase font-black mb-1">+{i+1} Bar</span>
+                              <span className={cn(
+                                "text-xs font-mono font-bold",
+                                i > 0 && price > aiPrediction.projectedPath[i-1] ? 'text-emerald-400' : 'text-rose-400'
+                              )}>${price.toFixed(0)}</span>
+                           </div>
+                        ))}
+                     </div>
+                   </div>
+                 </motion.div>
               )}
             </div>
           </div>
@@ -553,6 +623,78 @@ export default function App() {
                   {bbStatus.position}
                 </span>
               </div>
+              <div className="flex items-center justify-between p-3 bg-slate-950 border border-slate-800/50">
+                <div className="flex flex-col">
+                  <span className="text-[9px] text-slate-600 font-bold uppercase">Stochastic</span>
+                  <span className="text-xs font-mono text-slate-300">Phase Vector</span>
+                </div>
+                {(() => {
+                  if (data.length < 14) return <span className="font-mono text-sm font-bold text-slate-500">---</span>;
+                  const stoch = calculateStochastic(data, 14);
+                  const currentK = stoch.k[stoch.k.length - 1];
+                  const currentD = stoch.d[stoch.d.length - 1];
+                  const isBullish = currentK > currentD;
+                  
+                  return (
+                    <span className={cn(
+                      "font-mono text-sm font-bold flex gap-2",
+                      isBullish ? "text-emerald-400" : "text-rose-400"
+                    )}>
+                      <span>{currentK.toFixed(0)}</span>
+                      <span className="text-slate-600">/</span>
+                      <span className="text-slate-400">{currentD.toFixed(0)}</span>
+                    </span>
+                  );
+                })()}
+              </div>
+              <div className="flex items-center justify-between p-3 bg-slate-950 border border-slate-800/50">
+                <div className="flex flex-col">
+                  <span className="text-[9px] text-slate-600 font-bold uppercase">MACD Hist</span>
+                  <span className="text-xs font-mono text-slate-300">Kinetic Velocity</span>
+                </div>
+                {(() => {
+                  if (data.length < 35) return <span className="font-mono text-sm font-bold text-slate-500">---</span>;
+                  const macd = calculateMACD(data);
+                  if (!macd) return <span className="font-mono text-sm font-bold text-slate-500">---</span>;
+                  const hist = macd.histogram[macd.histogram.length - 1];
+                  const prevHist = macd.histogram[macd.histogram.length - 2];
+                  
+                  const isPositive = hist > 0;
+                  const isExpanding = Math.abs(hist) > Math.abs(prevHist);
+                  
+                  return (
+                    <span className={cn(
+                      "font-mono text-sm font-bold",
+                      isPositive ? (isExpanding ? "text-emerald-400" : "text-emerald-700") : (isExpanding ? "text-rose-400" : "text-rose-700")
+                    )}>
+                      {isPositive ? 'BULL' : 'BEAR'} {isExpanding ? 'EXPAND' : 'FADE'}
+                    </span>
+                  );
+                })()}
+              </div>
+              <div className="flex items-center justify-between p-3 bg-slate-950 border border-slate-800/50">
+                <div className="flex flex-col">
+                  <span className="text-[9px] text-slate-600 font-bold uppercase">VWAP Drift</span>
+                  <span className="text-xs font-mono text-slate-300">Volume Anchored</span>
+                </div>
+                {(() => {
+                  if (data.length < 20) return <span className="font-mono text-sm font-bold text-slate-500">---</span>;
+                  const vwaps = calculateVWAP(data, 20);
+                  const currentVwap = vwaps[vwaps.length - 1];
+                  const currentPrice = data[data.length - 1].close;
+                  const isAbove = currentPrice > currentVwap;
+                  const delta = Math.abs((currentPrice - currentVwap) / currentVwap * 100);
+                  
+                  return (
+                    <span className={cn(
+                      "font-mono text-sm font-bold",
+                      isAbove ? "text-emerald-400" : "text-rose-400"
+                    )}>
+                      {isAbove ? '+' : '-'}{delta.toFixed(2)}%
+                    </span>
+                  );
+                })()}
+              </div>
             </div>
           </div>
         </div>
@@ -585,7 +727,7 @@ export default function App() {
 
             <div className="flex-1 w-full relative">
               {data.length > 0 ? (
-                <TradingChart data={data} systemAnalysis={systemAnalysis} marketSentiment={marketSentiment} />
+                <TradingChart data={data} systemAnalysis={systemAnalysis} marketSentiment={marketSentiment} aiPrediction={aiPrediction} />
               ) : (
                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 text-slate-700 bg-slate-950/20">
                   <div className="relative">

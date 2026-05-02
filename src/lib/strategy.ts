@@ -1,5 +1,5 @@
 import { CandleData } from "../services/geminiService";
-import { calculateRSI, calculateEMA, calculateBollingerBands, calculateMACD } from "./indicators";
+import { calculateRSI, calculateEMA, calculateBollingerBands, calculateMACD, calculateATR, calculateVWAP, calculateStochastic } from "./indicators";
 import { detectCandlePatterns } from "./patterns";
 
 export interface SystemAnalysis {
@@ -12,6 +12,7 @@ export interface SystemAnalysis {
   };
   score: number; // Positive for bull, negative for bear
   timestamp?: number;
+  atrValue?: number;
 }
 
 function calculateFibonacciLevels(high: number, low: number, isBullish: boolean) {
@@ -44,21 +45,36 @@ export function performSystemAnalysis(candles: CandleData[]): SystemAnalysis {
   const ema50 = calculateEMA(candles, 50);
   const bb = calculateBollingerBands(candles, 20, 2);
   const macd = calculateMACD(candles);
+  const atrs = calculateATR(candles, 14);
+  const vwaps = calculateVWAP(candles, 20);
+  const stoch = calculateStochastic(candles, 14);
   const patterns = detectCandlePatterns(candles);
   const lastPatterns = patterns[patterns.length - 1].patterns;
 
   let score = 0;
   const reasoning: string[] = [];
 
+  const currentAtr = atrs.length > 0 ? atrs[atrs.length - 1] : 0;
+
+
   // VSA (Volume Spread Analysis) Mock (just basically checking volume avg)
   const recentVolumes = candles.slice(-10).map(c => c.volume);
   const avgVolume = recentVolumes.reduce((a, b) => a + b, 0) / recentVolumes.length;
   const volSpike = lastCandle.volume > avgVolume * 1.5;
 
-  // 1. Structural Trend & Moving Averages
+  // 1. Structural Trend & Moving Averages (EMA & VWAP)
   const currentEma20 = ema20[ema20.length - 1];
   const currentEma50 = ema50[ema50.length - 1];
+  const currentVwap = vwaps[vwaps.length - 1];
   const priceToEMA20Delta = ((lastCandle.close - currentEma20) / currentEma20) * 100;
+  
+  if (lastCandle.close > currentVwap) {
+    score += 1.5;
+    reasoning.push(`Volume Matrix: Price trading above VWAP ($${currentVwap.toFixed(1)}). Institutional supply absorbed.`);
+  } else {
+    score -= 1.5;
+    reasoning.push(`Volume Matrix: Price trading below VWAP ($${currentVwap.toFixed(1)}). Institutional distribution evident.`);
+  }
   
   if (currentEma20 > currentEma50) {
     score += 2;
@@ -73,9 +89,11 @@ export function performSystemAnalysis(candles: CandleData[]): SystemAnalysis {
     score += priceToEMA20Delta > 0 ? -1 : 1;
   }
 
-  // 2. Complex Momentum (RSI & Divergence basics)
+  // 2. Complex Momentum (RSI & Stochastic Divergence)
   const currentRsi = rsis[rsis.length - 1];
   const prevRsi = rsis[rsis.length - 2];
+  const currentStochK = stoch.k[stoch.k.length - 1];
+  const currentStochD = stoch.d[stoch.d.length - 1];
   
   if (currentRsi > 70) {
     score -= 1.5;
@@ -91,9 +109,16 @@ export function performSystemAnalysis(candles: CandleData[]): SystemAnalysis {
     } else if (momentumDelta < -5) {
       score -= 1;
       reasoning.push(`Kinetic Momentum: High velocity sell-side delta detected (${momentumDelta.toFixed(1)} RSI).`);
-    } else {
-      reasoning.push(`Kinetic Momentum: RSI consolidating near volume-weighted mid-points.`);
     }
+  }
+
+  // Stoch RSI / Stoch Oscillator logic
+  if (currentStochK < 20 && currentStochK > currentStochD) {
+    score += 2;
+    reasoning.push(`Stochastic Matrix: Deep oversold cross bullish (K:${currentStochK.toFixed(0)}, D:${currentStochD.toFixed(0)}). Recovery phase active.`);
+  } else if (currentStochK > 80 && currentStochK < currentStochD) {
+    score -= 2;
+    reasoning.push(`Stochastic Matrix: Overbought cross bearish (K:${currentStochK.toFixed(0)}, D:${currentStochD.toFixed(0)}). Distribution phase active.`);
   }
 
   // 3. Volatility (Bollinger Bands & Standard Deviations)
@@ -111,6 +136,32 @@ export function performSystemAnalysis(candles: CandleData[]): SystemAnalysis {
     } else if (lastCandle.close < lastBB.lower) {
       score += 2;
       reasoning.push(`Standard Deviation Breakdown: Price pierced lower 2σ band. Algorithmic buy-stops triggered.`);
+    }
+  }
+
+  // MACD Divergence / Crossover
+  if (macd) {
+    const lastMacd = macd.macd[macd.macd.length - 1];
+    const prevMacd = macd.macd[macd.macd.length - 2];
+    const lastSignal = macd.signal[macd.signal.length - 1];
+    const prevSignal = macd.signal[macd.signal.length - 2];
+    const hist = macd.histogram[macd.histogram.length - 1];
+    
+    // Bullish crossover
+    if (prevMacd < prevSignal && lastMacd >= lastSignal) {
+      score += 2.5;
+      reasoning.push(`MACD Matrix: Bullish kinematic crossover. Momentum swinging positive.`);
+    } 
+    // Bearish crossover
+    else if (prevMacd > prevSignal && lastMacd <= lastSignal) {
+      score -= 2.5;
+      reasoning.push(`MACD Matrix: Bearish kinematic crossover. Downward velocity increasing.`);
+    }
+
+    if (hist > 0 && hist > macd.histogram[macd.histogram.length - 2]) {
+       score += 0.5; // Accelerating upward momentum
+    } else if (hist < 0 && hist < macd.histogram[macd.histogram.length - 2]) {
+       score -= 0.5; // Accelerating downward momentum
     }
   }
 
@@ -170,6 +221,7 @@ export function performSystemAnalysis(candles: CandleData[]): SystemAnalysis {
     reasoning: reasoning.slice(0, 5), // Keep it concise but smart
     keyLevels: { support, resistance },
     score,
-    timestamp: lastCandle.time
+    timestamp: lastCandle.time,
+    atrValue: currentAtr
   };
 }

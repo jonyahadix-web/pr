@@ -48,14 +48,16 @@ export function subscribeToCandles(interval: string, onUpdate: (candle: CandleDa
     };
 
     ws.onerror = (error) => {
-      console.error('Binance WS Error Event:', error);
+      // Avoid printing raw error object since it just contains {isTrusted: true}
+      console.log('Binance WS Error/Disconnect. Retrying or falling back to HTTP...');
     };
 
     ws.onmessage = (event) => {
       try {
         const message = JSON.parse(event.data);
+        if (message.id === 1 || !message.k) return; // Ignored ping response or invalid message
+        
         const k = message.k;
-        if (!k) return;
         
         const candle: CandleData = {
           time: k.t,

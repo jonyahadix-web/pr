@@ -14,52 +14,95 @@ import {
   Scatter,
   Brush,
 } from 'recharts';
-import { format, addHours } from 'date-fns';
+import { format } from 'date-fns';
 import { CandleData, PredictionResult, MarketSentiment } from '../services/geminiService';
-import { calculateEMA } from '../lib/indicators';
+import { calculateEMA, calculateVWAP } from '../lib/indicators';
 import { SystemAnalysis } from '../lib/strategy';
 
 interface TradingChartProps {
   data: CandleData[];
   systemAnalysis?: SystemAnalysis | null;
   marketSentiment?: MarketSentiment | null;
+  aiPrediction?: PredictionResult | null;
 }
 
 const CustomTooltip = ({ active, payload, label }: any) => {
   if (active && payload && payload.length) {
     const data = payload[0].payload;
     return (
-      <div className="bg-[#050505]/95 backdrop-blur-md border border-slate-700 p-4 shadow-[0_10px_30px_rgba(0,0,0,0.8)] rounded-md text-[10px] font-mono tracking-widest min-w-[200px]">
-        <p className="text-slate-500 mb-3 border-b border-slate-800 pb-3 font-bold uppercase">{format(new Date(label), 'MMM d, HH:mm')}</p>
-        <div className="space-y-2">
-          {(data as any).patterns && (data as any).patterns.length > 0 && (
-            <div className="flex flex-wrap gap-2 mb-3 pb-3 border-b border-slate-900">
-              {(data as any).patterns.map((p: string, i: number) => (
-                <span key={i} className="text-sky-400 bg-sky-500/10 border border-sky-500/20 px-2 py-0.5 rounded-sm text-[8px] font-bold uppercase">
-                  {p}
-                </span>
-              ))}
+      <div className="bg-[#050505]/95 backdrop-blur-xl border border-slate-700/50 p-4 shadow-[0_10px_40px_rgba(0,0,0,0.9)] rounded-lg text-[10px] font-mono tracking-widest min-w-[220px]">
+        <div className="flex items-center justify-between border-b border-slate-800/80 pb-3 mb-3">
+           <p className="text-slate-400 font-bold uppercase">{format(new Date(label), 'MMM d, yyyy HH:mm')}</p>
+           {data.patterns && data.patterns.length > 0 && (
+             <div className="w-2 h-2 rounded-full bg-blue-500 animate-pulse" />
+           )}
+        </div>
+        <div className="space-y-2.5">
+          {data.patterns && data.patterns.length > 0 && (
+            <div className="flex flex-wrap gap-2 mb-3 pb-3 border-b border-slate-800/50">
+              {data.patterns.map((p: string, i: number) => {
+                const isBullish = p.toLowerCase().includes('bullish') || p.toLowerCase().includes('hammer');
+                return (
+                  <span key={i} className={`px-2 py-0.5 rounded-sm text-[8px] font-black uppercase border ${isBullish ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' : 'bg-rose-500/10 text-rose-400 border-rose-500/20'}`}>
+                    {p}
+                  </span>
+                )
+              })}
             </div>
           )}
-          <p className="flex justify-between gap-8 border-b border-slate-900/50 pb-1.5">
-            <span className="text-slate-500 uppercase">Open</span> <span className="text-slate-300 font-bold">${data.open.toLocaleString(undefined, {minimumFractionDigits: 2})}</span>
-          </p>
-          <p className="flex justify-between gap-8 border-b border-slate-900/50 pb-1.5">
-            <span className="text-slate-500 uppercase">High</span> <span className="text-emerald-400 font-bold">${data.high.toLocaleString(undefined, {minimumFractionDigits: 2})}</span>
-          </p>
-          <p className="flex justify-between gap-8 border-b border-slate-900/50 pb-1.5">
-            <span className="text-slate-500 uppercase">Low</span> <span className="text-rose-400 font-bold">${data.low.toLocaleString(undefined, {minimumFractionDigits: 2})}</span>
-          </p>
-          <p className="flex justify-between gap-8 pt-1.5 pb-0.5">
-            <span className="text-slate-400 uppercase font-black">Close</span> 
-            <span className={data.close >= data.open ? "text-emerald-500 font-black" : "text-rose-500 font-black"}>
-              ${data.close.toLocaleString(undefined, {minimumFractionDigits: 2})}
-            </span>
-          </p>
-          {data.ema && (
-            <p className="flex justify-between gap-8 pt-2 mt-1 border-t border-slate-800">
-              <span className="text-amber-500/70 uppercase font-bold">EMA20</span> <span className="text-amber-400 font-bold">${data.ema.toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
-            </p>
+          {data.isPrediction ? (
+            <div className="flex flex-col gap-2 mt-2 pt-2 border-t border-slate-800/80">
+              <span className="text-sky-400 font-black text-[10px] uppercase tracking-widest flex items-center gap-2">
+                <div className="w-2 h-2 rounded-full bg-sky-500 animate-pulse" />
+                AI Projection
+              </span>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500 uppercase text-[8px] font-black">Target</span>
+                <span className="text-sky-300 font-bold text-lg">${data.close.toLocaleString(undefined, {minimumFractionDigits: 2})}</span>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-x-6 gap-y-2">
+                <div className="flex flex-col">
+                   <span className="text-slate-600 uppercase text-[8px] font-black mb-0.5">Open</span>
+                   <span className="text-slate-300 font-bold">${data.open.toLocaleString(undefined, {minimumFractionDigits: 2})}</span>
+                </div>
+                <div className="flex flex-col">
+                   <span className="text-slate-600 uppercase text-[8px] font-black mb-0.5">High</span>
+                   <span className="text-slate-300 font-bold">${data.high.toLocaleString(undefined, {minimumFractionDigits: 2})}</span>
+                </div>
+                <div className="flex flex-col">
+                   <span className="text-slate-600 uppercase text-[8px] font-black mb-0.5">Low</span>
+                   <span className="text-slate-300 font-bold">${data.low.toLocaleString(undefined, {minimumFractionDigits: 2})}</span>
+                </div>
+                <div className="flex flex-col">
+                   <span className="text-slate-600 uppercase text-[8px] font-black mb-0.5">Close</span>
+                   <span className={data.close >= data.open ? "text-emerald-400 font-black" : "text-rose-400 font-black"}>
+                     ${data.close.toLocaleString(undefined, {minimumFractionDigits: 2})}
+                   </span>
+                </div>
+              </div>
+              
+              <div className="pt-3 mt-2 border-t border-slate-800/80 flex justify-between items-center">
+                <div className="flex flex-col">
+                   <span className="text-slate-600 uppercase text-[8px] font-black mb-0.5">Volume</span>
+                   <span className="text-slate-400 font-bold">{data.volume.toLocaleString(undefined, {maximumFractionDigits: 0})}</span>
+                </div>
+                {data.ema && (
+                  <div className="flex flex-col text-right">
+                     <span className="text-slate-600 uppercase text-[8px] font-black mb-0.5">EMA(20)</span>
+                     <span className="text-amber-400 font-bold">${data.ema.toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
+                  </div>
+                )}
+                {data.vwap && (
+                  <div className="flex flex-col text-right">
+                     <span className="text-slate-600 uppercase text-[8px] font-black mb-0.5">VWAP</span>
+                     <span className="text-purple-400 font-bold">${data.vwap.toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
+                  </div>
+                )}
+              </div>
+            </>
           )}
         </div>
       </div>
@@ -68,191 +111,273 @@ const CustomTooltip = ({ active, payload, label }: any) => {
   return null;
 };
 
-export const TradingChart: React.FC<TradingChartProps> = ({ data, systemAnalysis, marketSentiment }) => {
+export const TradingChart: React.FC<TradingChartProps> = ({ data, systemAnalysis, marketSentiment, aiPrediction }) => {
   const chartData = useMemo(() => {
     const emaValues = calculateEMA(data, 20);
+    const vwaps = calculateVWAP(data, 20);
     const base = data.map((item, i) => ({
       ...item,
-      openClose: [item.open, item.close],
+      openClose: [Math.min(item.open, item.close), Math.max(item.open, item.close)],
       ohlcRange: [item.low, item.high],
-      color: item.close >= item.open ? '#22c55e' : '#ef4444',
+      color: item.close >= item.open ? '#10b981' : '#f43f5e',
       isUp: item.close >= item.open,
-      ema: i >= 19 ? emaValues[i - 19] : null
+      ema: i >= 19 ? emaValues[i - 19] : null,
+      vwap: vwaps[i],
+      isPrediction: false,
+      aiPredictionLine: null as number | null
     }));
 
+    if (aiPrediction && aiPrediction.projectedPath && aiPrediction.projectedPath.length > 0 && data.length > 0) {
+       const lastTime = data[data.length - 1].time;
+       // find timeframe interval
+       const interval = data.length > 1 ? data[data.length-1].time - data[data.length-2].time : 3600000;
+       
+       let currentPrice = data[data.length - 1].close;
+
+       // Connect the last actual point to the prediction line
+       base[base.length - 1].aiPredictionLine = currentPrice;
+
+       aiPrediction.projectedPath.forEach((pricePoint, index) => {
+          base.push({
+             time: lastTime + (interval * (index + 1)),
+             open: currentPrice,
+             high: Math.max(currentPrice, pricePoint) * 1.0005, // fake high
+             low: Math.min(currentPrice, pricePoint) * 0.9995,  // fake low
+             close: pricePoint,
+             volume: 0,
+             patterns: [],
+             openClose: [Math.min(currentPrice, pricePoint), Math.max(currentPrice, pricePoint)],
+             ohlcRange: [Math.min(currentPrice, pricePoint), Math.max(currentPrice, pricePoint)],
+             color: pricePoint >= currentPrice ? '#10b981' : '#f43f5e',
+             isUp: pricePoint >= currentPrice,
+             ema: null,
+             isPrediction: true,
+             aiPredictionLine: pricePoint
+          } as any);
+          currentPrice = pricePoint; // forward
+       });
+    }
+
     return base;
-  }, [data]);
+  }, [data, aiPrediction]);
 
   if (!data || data.length === 0) {
     return (
-      <div className="w-full h-full flex items-center justify-center text-slate-700 font-mono text-[10px] tracking-widest uppercase">
-        Initializing buffer...
+      <div className="w-full h-full flex items-center justify-center text-slate-700 font-mono text-[10px] tracking-widest uppercase relative overflow-hidden">
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-blue-900/10 via-[#050505] to-[#050505]"></div>
+        <div className="flex flex-col items-center gap-4 relative z-10">
+          <div className="w-8 h-8 border-2 border-slate-800 border-t-blue-500 rounded-full animate-spin" />
+          Initializing neural buffer...
+        </div>
       </div>
     );
   }
 
   const minPrice = useMemo(() => {
     if (!data.length) return 0;
-    const lows = data.map(d => d.low);
-    const supports = [
-      ...(systemAnalysis?.keyLevels?.support || [])
-    ];
+    const lows = chartData.map(d => d.low);
+    const supports = [...(systemAnalysis?.keyLevels?.support || [])];
     const all = [...lows, ...supports].filter(v => typeof v === 'number' && !isNaN(v));
-    return all.length > 0 ? Math.min(...all) * 0.9992 : 0;
-  }, [data, systemAnalysis]);
+    return all.length > 0 ? Math.min(...all) * 0.995 : 0;
+  }, [chartData, systemAnalysis]);
 
   const maxPrice = useMemo(() => {
     if (!data.length) return 100;
-    const highs = data.map(d => d.high);
-    const resistances = [
-      ...(systemAnalysis?.keyLevels?.resistance || [])
-    ];
+    const highs = chartData.map(d => d.high);
+    const resistances = [...(systemAnalysis?.keyLevels?.resistance || [])];
     const all = [...highs, ...resistances].filter(v => typeof v === 'number' && !isNaN(v));
-    return all.length > 0 ? Math.max(...all) * 1.0008 : 100;
-  }, [data, systemAnalysis]);
+    return all.length > 0 ? Math.max(...all) * 1.005 : 100;
+  }, [chartData, systemAnalysis]);
 
   const lastPrice = data[data.length - 1]?.close;
+  const isCurrentlyUp = data.length > 0 ? data[data.length - 1].close >= data[data.length - 1].open : true;
 
   // Decide sentiment color overlay
   const sentimentColor = useMemo(() => {
     if (!marketSentiment) return null;
     switch (marketSentiment.sentiment) {
-      case 'bullish': return 'rgba(16, 185, 129, 0.03)'; // emerald very light
-      case 'bearish': return 'rgba(244, 63, 94, 0.03)'; // rose very light
-      default: return 'rgba(245, 158, 11, 0.02)'; // amber extremely light
+      case 'bullish': return 'rgba(16, 185, 129, 0.02)';
+      case 'bearish': return 'rgba(244, 63, 94, 0.02)';
+      default: return 'rgba(56, 189, 248, 0.02)';
     }
   }, [marketSentiment]);
 
-  if (chartData.length === 0) {
-    return (
-      <div className="w-full h-full flex items-center justify-center text-slate-700 font-mono text-[10px] tracking-widest uppercase">
-        Preparing dataset...
-      </div>
-    );
-  }
-
   return (
-    <div className="w-full h-full min-h-[450px] relative">
+    <div className="w-full h-full min-h-[500px] relative">
+      {/* Background glow based on current price action */}
+      <div className="absolute inset-0 pointer-events-none overflow-hidden">
+         <div className={`absolute -top-40 -right-40 w-96 h-96 blur-[120px] rounded-full opacity-10 transition-colors duration-1000 ${isCurrentlyUp ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+         <div className="absolute -bottom-40 -left-40 w-96 h-96 bg-blue-500 blur-[120px] rounded-full opacity-[0.03]" />
+      </div>
+
       {lastPrice && (
-        <div className="absolute top-4 right-4 z-10 flex flex-col items-end pointer-events-none">
-          <div className="text-[10px] text-slate-500 font-mono uppercase tracking-[0.2em] mb-1">Live Feed</div>
-          <div className="text-2xl font-mono font-bold text-white tabular-nums drop-shadow-sm">
+        <div className="absolute top-6 left-6 z-10 flex flex-col items-start pointer-events-none">
+          <div className="flex items-center gap-2 mb-1">
+            <div className={`w-1.5 h-1.5 rounded-full animate-pulse ${isCurrentlyUp ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+            <div className="text-[9px] text-slate-500 font-bold font-mono uppercase tracking-widest">BTC/USD Live</div>
+          </div>
+          <div className={`text-4xl font-mono tracking-tighter font-black drop-shadow-md ${isCurrentlyUp ? 'text-emerald-400' : 'text-rose-400'}`}>
             ${lastPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
         </div>
       )}
 
       <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
-        <ComposedChart data={chartData} margin={{ top: 10, right: 60, left: 0, bottom: 20 }}>
+        <ComposedChart data={chartData} margin={{ top: 20, right: 60, left: 10, bottom: 20 }}>
+          <defs>
+            <linearGradient id="colorEma" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor="#fbbf24" stopOpacity={0.3}/>
+              <stop offset="95%" stopColor="#fbbf24" stopOpacity={0}/>
+            </linearGradient>
+            <pattern id="gridPattern" width="40" height="40" patternUnits="userSpaceOnUse">
+              <rect width="40" height="40" fill="none" />
+              <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#1e293b" strokeWidth="0.5" strokeOpacity="0.3" />
+            </pattern>
+          </defs>
+
           {sentimentColor && (
             <ReferenceArea yAxisId="priceAxis" y1={minPrice} y2={maxPrice} {...{ fill: sentimentColor, opacity: 1, isFront: false } as any} />
           )}
-          <CartesianGrid strokeDasharray="0" stroke="#1e293b" vertical={false} opacity={0.3} />
+          
+          <rect width="100%" height="100%" fill="url(#gridPattern)" />
+
           <XAxis 
             dataKey="time" 
             tickFormatter={(time) => format(new Date(time), 'HH:mm')}
-            stroke="#64748b"
-            fontSize={10}
+            stroke="#475569"
+            fontSize={9}
+            fontFamily="monospace"
             tickLine={false}
             axisLine={false}
-            dy={15}
-            minTickGap={40}
+            dy={20}
+            minTickGap={50}
           />
           <YAxis 
             yAxisId="priceAxis"
             domain={[minPrice, maxPrice]} 
             orientation="right"
-            stroke="#64748b"
-            fontSize={10}
+            stroke="#475569"
+            fontSize={9}
+            fontFamily="monospace"
             tickLine={false}
             axisLine={false}
             tickFormatter={(val) => val >= 1000 ? `${(val/1000).toFixed(1)}k` : val.toFixed(1)}
-            dx={10}
-            width={60}
+            dx={15}
+            width={70}
           />
           <YAxis 
             yAxisId="volumeAxis"
             hide
-            domain={[0, (data: any) => Math.max(...data.map((d: any) => d.volume)) * 4]} 
+            domain={[0, (data: any) => Math.max(...data.map((d: any) => d.volume)) * 5]} 
           />
           <Tooltip 
             content={<CustomTooltip />} 
-            cursor={{ stroke: '#475569', strokeWidth: 1, strokeDasharray: '5 5' }} 
+            cursor={{ stroke: '#cbd5e1', strokeWidth: 1, strokeDasharray: '2 4', strokeOpacity: 0.2 }} 
             isAnimationActive={false}
           />
           
           <ReferenceLine 
             yAxisId="priceAxis"
             y={lastPrice} 
-            stroke="#334155" 
-            strokeDasharray="3 3" 
+            stroke={isCurrentlyUp ? '#10b981' : '#f43f5e'} 
+            strokeDasharray="2 4" 
             label={{ 
               position: 'right', 
               value: lastPrice?.toFixed(1), 
-              fill: '#94a3b8', 
+              fill: isCurrentlyUp ? '#10b981' : '#f43f5e', 
               fontSize: 10,
-              offset: 10
+              fontWeight: 800,
+              offset: 15,
+              fontFamily: 'monospace'
             }} 
-          />
-          <ReferenceLine 
-            yAxisId="priceAxis"
-            y={lastPrice} 
-            stroke="#334155" 
-            strokeOpacity={0.2} 
-            strokeWidth={20}
           />
 
           <Bar 
             yAxisId="volumeAxis" 
             dataKey="volume" 
-            fill="#1e293b" 
-            opacity={0.15} 
-            barSize={12} 
+            barSize={6} 
             isAnimationActive={false} 
-          />
+          >
+             {chartData.map((entry, index) => (
+                <Cell key={`vol-${index}`} fill={entry.isUp ? '#10b981' : '#f43f5e'} fillOpacity={0.15} />
+             ))}
+          </Bar>
 
           {/* System Levels */}
           {systemAnalysis?.keyLevels?.resistance?.map((lvl, index) => (
-            <ReferenceLine 
-              key={`sys-res-${index}`}
-              yAxisId="priceAxis"
-              y={lvl} 
-              stroke="#ef4444" 
-              strokeDasharray="4 4" 
-              strokeOpacity={0.15}
-              label={{ position: 'left', value: 'SYS_RES', fill: '#ef4444', fontSize: 7, opacity: 0.3 }}
-            />
+            <React.Fragment key={`sys-res-${index}`}>
+              <ReferenceArea
+                yAxisId="priceAxis"
+                y1={lvl * 0.999}
+                y2={lvl * 1.001}
+                fill="#ef4444"
+                fillOpacity={0.03}
+                stroke="#ef4444"
+                strokeOpacity={0.2}
+                strokeDasharray="4 4"
+              />
+            </React.Fragment>
           ))}
 
           {systemAnalysis?.keyLevels?.support?.map((lvl, index) => (
-            <ReferenceLine 
-              key={`sys-sup-${index}`}
-              yAxisId="priceAxis"
-              y={lvl} 
-              stroke="#22c55e" 
-              strokeDasharray="4 4" 
-              strokeOpacity={0.15}
-              label={{ position: 'left', value: 'SYS_SUP', fill: '#22c55e', fontSize: 7, opacity: 0.3 }}
-            />
+            <React.Fragment key={`sys-sup-${index}`}>
+              <ReferenceArea
+                yAxisId="priceAxis"
+                y1={lvl * 0.999}
+                y2={lvl * 1.001}
+                fill="#10b981"
+                fillOpacity={0.03}
+                stroke="#10b981"
+                strokeOpacity={0.2}
+                strokeDasharray="4 4"
+              />
+            </React.Fragment>
           ))}
 
           <Line 
             yAxisId="priceAxis"
             type="monotone" 
             dataKey="ema" 
-            stroke="#f59e0b" 
+            stroke="#fbbf24" 
             strokeWidth={1.5} 
             dot={false} 
-            activeDot={false} 
-            strokeOpacity={0.5}
+            activeDot={{ r: 4, fill: '#050505', stroke: '#fbbf24', strokeWidth: 2 }} 
+            strokeOpacity={0.8}
             isAnimationActive={false}
+          />
+
+          <Line 
+            yAxisId="priceAxis"
+            type="monotone" 
+            dataKey="vwap" 
+            stroke="#a855f7" 
+            strokeWidth={1.5} 
+            dot={false} 
+            activeDot={{ r: 4, fill: '#050505', stroke: '#a855f7', strokeWidth: 2 }} 
+            strokeOpacity={0.5}
+            strokeDasharray="2 3"
+            isAnimationActive={false}
+          />
+          
+          <Line 
+            yAxisId="priceAxis"
+            type="monotone" 
+            dataKey="aiPredictionLine" 
+            stroke="#38bdf8" 
+            strokeWidth={2} 
+            strokeDasharray="4 4"
+            dot={{ r: 3, fill: '#050505', stroke: '#38bdf8', strokeWidth: 1.5 }} 
+            activeDot={{ r: 6, fill: '#38bdf8', stroke: '#050505', strokeWidth: 2 }} 
+            isAnimationActive={true}
+            animationDuration={2000}
+            strokeOpacity={0.9}
           />
 
           {/* Candle Wicks */}
           <Bar 
             yAxisId="priceAxis"
             dataKey="ohlcRange" 
-            barSize={1.5} 
+            barSize={2} 
             isAnimationActive={false}
           >
             {chartData.map((entry, index) => (
@@ -264,12 +389,12 @@ export const TradingChart: React.FC<TradingChartProps> = ({ data, systemAnalysis
           <Bar 
             yAxisId="priceAxis"
             dataKey="openClose" 
-            barSize={14} 
+            barSize={12} 
             isAnimationActive={false}
             shape={(props: any) => {
-              const { x, y, width, height, fill, payload } = props;
+              const { x, y, width, height, fill } = props;
               if (x === undefined || y === undefined || height === undefined) return null;
-              const isPred = payload.isPrediction;
+              
               const bodyHeight = Math.max(Math.abs(height), 2);
               const bodyY = height >= 0 ? y : y + height;
               return (
@@ -279,9 +404,7 @@ export const TradingChart: React.FC<TradingChartProps> = ({ data, systemAnalysis
                   width={width} 
                   height={bodyHeight} 
                   fill={fill} 
-                  stroke={isPred ? fill.replace('0.4', '1') : 'none'}
-                  strokeWidth={isPred ? 1 : 0}
-                  strokeDasharray={isPred ? "3 3" : "none"}
+                  rx={1}
                 />
               );
             }}
@@ -304,24 +427,25 @@ export const TradingChart: React.FC<TradingChartProps> = ({ data, systemAnalysis
               if (!activePattern) return null;
               
               const isBullish = activePattern.toLowerCase().includes('bullish') || activePattern.toLowerCase().includes('hammer');
-              const color = isBullish ? '#34d399' : '#fb7185';
+              const color = isBullish ? '#10b981' : '#f43f5e';
               const bgOpacity = 0.15;
 
               return (
-                <g className="cursor-pointer">
-                  <rect x={cx - 35} y={cy - 30} width={70} height={14} rx={2} fill={color} fillOpacity={bgOpacity} stroke={color} strokeWidth={1} />
-                  <circle cx={cx} cy={cy - 12} r={3} fill={color} className="animate-pulse" />
-                  <line x1={cx} y1={cy - 12} x2={cx} y2={cy - 16} stroke={color} strokeWidth={1} />
+                <g className="cursor-pointer transition-transform hover:scale-110" style={{ transformOrigin: `${cx}px ${cy}px` }}>
+                  <rect x={cx - 30} y={cy - 25} width={60} height={12} rx={2} fill={color} fillOpacity={bgOpacity} stroke={color} strokeWidth={1} strokeOpacity={0.5} />
+                  <circle cx={cx} cy={cy - 8} r={2} fill={color} />
+                  <line x1={cx} y1={cy - 8} x2={cx} y2={cy - 13} stroke={color} strokeWidth={1} strokeOpacity={0.5} />
                   <text 
                     x={cx} 
-                    y={cy - 20} 
+                    y={cy - 16} 
                     textAnchor="middle" 
                     fill={color} 
-                    fontSize={7} 
-                    fontWeight="black"
-                    className="uppercase tracking-tighter"
+                    fontSize={6} 
+                    fontWeight="800"
+                    fontFamily="monospace"
+                    className="uppercase tracking-widest"
                   >
-                    {activePattern.substring(0, 10)}{activePattern.length > 10 ? '..' : ''}
+                    {activePattern.substring(0, 10).replace('Bullish','BULL').replace('Bearish','BEAR').replace('Engulfing', 'ENG')}
                   </text>
                 </g>
               );
@@ -330,11 +454,13 @@ export const TradingChart: React.FC<TradingChartProps> = ({ data, systemAnalysis
 
           <Brush 
             dataKey="time" 
-            height={20} 
-            stroke="#475569" 
-            fill="transparent" 
+            height={24} 
+            stroke="#1e293b" 
+            fill="#020202"
             tickFormatter={(time) => format(new Date(time), 'HH:mm')} 
-            startIndex={Math.max(0, chartData.length - 60)} // Show last 60 candles by default
+            startIndex={Math.max(0, chartData.length - 80)} // Show slightly more candles by default for clarity
+            travellerWidth={8}
+            className="text-[9px] font-mono tracking-widest fill-slate-500"
           />
         </ComposedChart>
       </ResponsiveContainer>
